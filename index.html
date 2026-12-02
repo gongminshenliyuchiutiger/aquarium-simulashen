@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Aquarium Simulashen</title>
+
+  <!-- Font Awesome 6 Free（全站唯一圖示系統） -->
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  />
+
+  <!-- 繁體中文字體 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Three.js Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D 魚缸全螢幕畫布容器 -->
+  <div id="aquarium-container" aria-label="Aquarium Simulashen 3D Aquarium"></div>
+
+  <!-- 生物懸浮名字標示層（不阻擋滑鼠互動） -->
+  <div id="creature-labels-layer" class="creature-labels-layer" aria-hidden="true"></div>
+
+  <!-- 魚缸玻璃邊緣微光反射層（不阻擋滑鼠事件） -->
+  <div class="tank-glass-overlay" aria-hidden="true"></div>
+
+  <!-- 魚缸玻璃除藻互動層（磁力刷模式時啟動） -->
+  <canvas id="algae-canvas" class="algae-canvas" aria-hidden="true"></canvas>
+
+  <!-- 單隻生物檢視、自訂命名與跟隨視角浮動卡片 -->
+  <div id="creature-inspector" class="creature-inspector" aria-live="polite">
+    <div class="inspector-top">
+      <div class="inspector-avatar" id="inspector-avatar">
+        <i class="fa-solid fa-fish"></i>
+      </div>
+      <div class="inspector-title-wrap">
+        <input
+          type="text"
+          id="inspector-name-input"
+          class="inspector-name-input"
+          maxlength="24"
+          data-i18n-placeholder="inspectorNamePlaceholder"
+          placeholder="幫牠取個名字..."
+        />
+        <div class="inspector-species" id="inspector-species">藍斑馬慈鯛</div>
+      </div>
+      <button id="btn-close-inspector" class="icon-only-btn" aria-label="Close">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="inspector-stats">
+      <span><i class="fa-solid fa-up-right-and-down-left-from-center"></i> <em data-i18n="inspectorSize">體型成長</em> <strong id="inspector-growth">100%</strong></span>
+      <span><i class="fa-solid fa-shrimp"></i> <em data-i18n="inspectorHunger">飽食度</em> <strong id="inspector-hunger">85%</strong></span>
+      <span><i class="fa-solid fa-face-smile"></i> <em data-i18n="inspectorMood">狀態</em> <strong id="inspector-mood">開心悠游</strong></span>
+    </div>
+    <div class="inspector-actions five-actions">
+      <button id="btn-fpv-fish" class="panel-btn primary-fill" data-i18n-title="btnFirstPerson" aria-label="First-Person View">
+        <i class="fa-solid fa-eye"></i>
+      </button>
+      <button id="btn-follow-fish" class="panel-btn" data-i18n-title="btnFollowCam" aria-label="Follow Camera">
+        <i class="fa-solid fa-video"></i>
+      </button>
+      <button id="btn-tag-one" class="panel-btn" data-i18n-title="btnToggleOneTag" aria-label="Toggle Name Tag" aria-pressed="false">
+        <i class="fa-solid fa-tag"></i>
+      </button>
+      <button id="btn-feed-one" class="panel-btn" data-i18n-title="btnFeedOne" aria-label="Feed">
+        <i class="fa-solid fa-shrimp"></i>
+      </button>
+      <button id="btn-remove-this-fish" class="panel-btn danger" data-i18n-title="btnRemoveThis" aria-label="Remove">
+        <i class="fa-solid fa-trash-can"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- 互動提示吐司 -->
+  <div id="mode-toast" class="mode-toast" role="status" aria-live="polite">
+    <i class="fa-solid fa-hand-pointer"></i>
+    <span id="mode-toast-text">互動觀賞：點擊水面逗魚，拖曳旋轉視角</span>
+  </div>
+
+  <!-- 當處於「點擊餵食／擺放造景／移除造景」時顯示的精簡模式指示條 -->
+  <div id="active-tool-banner" class="active-tool-banner" aria-live="polite">
+    <i id="active-tool-icon" class="fa-solid fa-seedling"></i>
+    <span id="active-tool-label">擺放造景模式</span>
+    <button id="btn-back-interact" class="banner-back-btn" data-i18n-title="btnBackInteract">
+      <i class="fa-solid fa-hand-pointer"></i>
+      <span data-i18n="btnBackInteract">返回觀賞</span>
+    </button>
+  </div>
+
+  <!-- 頂部精簡狀態列（全站符號統一，支援中英雙語切換） -->
+  <header class="top-hud" id="top-hud">
+    <div class="hud-brand">
+      <div class="brand-icon">
+        <i class="fa-solid fa-fish"></i>
+      </div>
+      <div class="brand-text">
+        <h1>Aquarium Simulashen</h1>
+        <div class="tank-stats">
+          <span data-i18n-title="statFishTitle"><i class="fa-solid fa-fish"></i> <strong id="stat-fish-count">0</strong></span>
+          <span data-i18n-title="statDecorTitle"><i class="fa-solid fa-seedling"></i> <strong id="stat-decor-count">0</strong></span>
+          <span data-i18n-title="statTempTitle"><i class="fa-solid fa-temperature-half"></i> <strong id="stat-temp">25.6°C</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-quick-actions">
+      <button id="btn-quick-feed" class="hud-btn icon-btn accent" data-i18n-title="btnQuickFeed" aria-label="Feed">
+        <i class="fa-solid fa-shrimp"></i>
+      </button>
+      <button id="btn-sound" class="hud-btn icon-btn" data-i18n-title="btnSound" aria-label="Sound" aria-pressed="false">
+        <i class="fa-solid fa-volume-xmark"></i>
+      </button>
+      <button id="btn-lang" class="hud-btn icon-btn" data-i18n-title="langSwitchTitle" aria-label="Switch Language">
+        <i class="fa-solid fa-language"></i>
+      </button>
+      <button id="btn-fullscreen" class="hud-btn icon-btn" data-i18n-title="btnFullscreen" aria-label="Fullscreen">
+        <i class="fa-solid fa-expand"></i>
+      </button>
+      <button id="btn-zen-mode" class="hud-btn icon-btn" data-i18n-title="btnZenMode" aria-label="Zen View">
+        <i class="fa-solid fa-eye-slash"></i>
+      </button>
+      <button id="btn-toggle-panel" class="hud-btn icon-btn primary" data-i18n-title="btnManage" aria-label="Manage" aria-expanded="true">
+        <i class="fa-solid fa-sliders"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- 純淨模式還原按鈕（僅在純淨視角下顯示） -->
+  <button id="btn-exit-zen" class="exit-zen-btn" data-i18n-title="btnExitZen">
+    <i class="fa-solid fa-eye"></i>
+    <span data-i18n="btnExitZen">顯示介面</span>
+  </button>
+
+  <!-- 右側毛玻璃控制面板（手機版自動轉為底部抽屜） -->
+  <aside class="control-panel" id="control-panel" aria-label="Aquarium Control Panel">
+    <div class="panel-header">
+      <div class="panel-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="fish" role="tab" aria-selected="true">
+          <i class="fa-solid fa-fish"></i>
+          <span data-i18n="tabFish">生物</span>
+        </button>
+        <button class="tab-btn" data-tab="feed" role="tab" aria-selected="false">
+          <i class="fa-solid fa-shrimp"></i>
+          <span data-i18n="tabFeed">餵養</span>
+        </button>
+        <button class="tab-btn" data-tab="decor" role="tab" aria-selected="false">
+          <i class="fa-solid fa-seedling"></i>
+          <span data-i18n="tabDecor">造景</span>
+        </button>
+        <button class="tab-btn" data-tab="env" role="tab" aria-selected="false">
+          <i class="fa-solid fa-sun"></i>
+          <span data-i18n="tabEnv">環境</span>
+        </button>
+      </div>
+      <button id="btn-close-panel" class="icon-only-btn" aria-label="Close Panel">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <div class="panel-body">
+      <!-- 分頁 1：水生生物管理（18 種生物，含分類篩選、3D實景縮圖與個別增減） -->
+      <section class="tab-content active" id="tab-fish" role="tabpanel">
+        <div class="segmented-control" role="group" aria-label="Species Filter">
+          <button class="seg-btn active" data-species-filter="all" data-i18n="catAll">全部 (22)</button>
+          <button class="seg-btn" data-species-filter="fish" data-i18n="catFish">觀賞魚 (10)</button>
+          <button class="seg-btn" data-species-filter="creature" data-i18n="catCreature">特色生物 (12)</button>
+        </div>
+
+        <p class="section-hint">
+          <i class="fa-solid fa-circle-info"></i>
+          <span data-i18n="hintFish">點擊各物種 + / - 精準增減，或開啟「點選移出」直接在魚缸點擊特定一隻。</span>
+        </p>
+
+        <!-- 由 js/ui.js 動態建立 18 種生物卡片與 3D 實景預覽圖 -->
+        <div class="card-grid" id="fish-species-grid"></div>
+
+        <button id="btn-pick-remove-fish" class="panel-btn danger full-width" aria-pressed="false">
+          <i class="fa-solid fa-crosshairs"></i> <span data-i18n="btnPickRemoveFish">點選移出特定生物</span>
+        </button>
+
+        <!-- 生物名字標示開關、顯示範圍（全部／已命名／自選特定）與樣式選擇 -->
+        <div class="status-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-tag"></i>
+            <span data-i18n="nameTagSectionTitle">生物名字標示</span>
+          </div>
+          <button id="btn-toggle-nametags" class="panel-btn full-width" aria-pressed="false">
+            <i class="fa-solid fa-tag"></i>
+            <span id="nametags-label" data-i18n="btnNameTagsOff">顯示生物名字：關</span>
+          </button>
+          <div class="segmented-control" id="nametag-filter-group" role="group" aria-label="Name Tag Filter">
+            <button class="seg-btn active" data-tag-filter="all" data-i18n="tagFilterAll">全部</button>
+            <button class="seg-btn" data-tag-filter="named" data-i18n="tagFilterNamed">已命名</button>
+            <button class="seg-btn" data-tag-filter="custom" data-i18n="tagFilterCustom">自選特定</button>
+          </div>
+          <div class="segmented-control four-cols" id="nametag-style-group" role="group" aria-label="Name Tag Style">
+            <button class="seg-btn active" data-tag-style="glass" data-i18n="tagStyleGlass">毛玻璃</button>
+            <button class="seg-btn" data-tag-style="neon" data-i18n="tagStyleNeon">霓虹</button>
+            <button class="seg-btn" data-tag-style="minimal" data-i18n="tagStyleMinimal">極簡</button>
+            <button class="seg-btn" data-tag-style="badge" data-i18n="tagStyleBadge">名牌</button>
+          </div>
+        </div>
+
+        <div class="status-box" id="selected-fish-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-heart-pulse"></i>
+            <span data-i18n="boxFishStatus">魚群狀態總覽</span>
+          </div>
+          <div class="meter-row">
+            <span data-i18n="labelHunger">平均飽食度</span>
+            <div class="progress-bar"><div id="bar-hunger" class="progress-fill" style="width: 82%;"></div></div>
+            <strong id="val-hunger">82%</strong>
+          </div>
+          <div class="meter-row">
+            <span data-i18n="labelEnergy">魚群活力</span>
+            <div class="progress-bar"><div id="bar-energy" class="progress-fill energy" style="width: 90%;"></div></div>
+            <strong id="val-energy">90%</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分頁 2：餵養系統 -->
+      <section class="tab-content" id="tab-feed" role="tabpanel">
+        <p class="section-hint">
+          <i class="fa-solid fa-circle-info"></i>
+          <span data-i18n="hintFeed">選擇飼料後可直接按「撒一把飼料」，或切換為點擊魚缸精準投餵。</span>
+        </p>
+
+        <div class="feed-options" id="feed-type-group">
+          <button class="choice-card active" data-feed-type="pellet">
+            <i class="fa-solid fa-circle-dot"></i>
+            <div>
+              <strong data-i18n="feed_pellet_title">天然螺旋藻微粒</strong>
+              <small data-i18n="feed_pellet_desc">緩慢下沉，適合慈鯛與各類熱帶魚</small>
+            </div>
+          </button>
+          <button class="choice-card" data-feed-type="shrimp">
+            <i class="fa-solid fa-shrimp"></i>
+            <div>
+              <strong data-i18n="feed_shrimp_title">高蛋白豐年蝦</strong>
+              <small data-i18n="feed_shrimp_desc">營養加倍，魚群會高速搶食</small>
+            </div>
+          </button>
+          <button class="choice-card" data-feed-type="glow">
+            <i class="fa-solid fa-star"></i>
+            <div>
+              <strong data-i18n="feed_glow_title">星光夜光飼料</strong>
+              <small data-i18n="feed_glow_desc">微弱發光，夜間藍光觀賞特別夢幻</small>
+            </div>
+          </button>
+          <button class="choice-card" data-feed-type="flake">
+            <i class="fa-solid fa-layer-group"></i>
+            <div>
+              <strong data-i18n="feed_flake_title">七彩薄片飼料</strong>
+              <small data-i18n="feed_flake_desc">繽紛薄片緩緩飄落，適合中上層魚群</small>
+            </div>
+          </button>
+          <button class="choice-card" data-feed-type="bloodworm">
+            <i class="fa-solid fa-worm"></i>
+            <div>
+              <strong data-i18n="feed_bloodworm_title">紅蟲營養條</strong>
+              <small data-i18n="feed_bloodworm_desc">高營養鮮紅條狀，加速魚兒體型成長</small>
+            </div>
+          </button>
+          <button class="choice-card" data-feed-type="wafer">
+            <i class="fa-solid fa-compact-disc"></i>
+            <div>
+              <strong data-i18n="feed_wafer_title">底棲沈底藻錠</strong>
+              <small data-i18n="feed_wafer_desc">快速沈至沙床，專為水龜、水晶蝦與螃蟹設計</small>
+            </div>
+          </button>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-drop-feed" class="panel-btn primary-fill">
+            <i class="fa-solid fa-shrimp"></i> <span data-i18n="btnDropFeed">撒一把飼料</span>
+          </button>
+          <button id="btn-toggle-click-feed" class="panel-btn" aria-pressed="false">
+            <i class="fa-solid fa-crosshairs"></i> <span data-i18n="btnClickFeed">點擊精準投餵</span>
+          </button>
+        </div>
+
+        <button id="btn-auto-feed" class="panel-btn full-width" aria-pressed="false">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span id="auto-feed-label" data-i18n="btnAutoFeedOff">自動定時餵食：關</span>
+        </button>
+
+        <div class="status-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-chart-simple"></i>
+            <span data-i18n="boxFeedLog">餵養紀錄</span>
+          </div>
+          <div class="feed-stat-line">
+            <span><i class="fa-solid fa-shrimp"></i> <span data-i18n="labelFoodCount">缸內剩餘飼料</span></span>
+            <strong id="stat-food-count">0</strong>
+          </div>
+          <div class="feed-stat-line">
+            <span><i class="fa-solid fa-award"></i> <span data-i18n="labelFedTotal">累計成功餵食</span></span>
+            <strong id="stat-fed-total">0 次</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分頁 3：造景裝飾（四段工具列：觀賞／擺放／編輯／移除） -->
+      <section class="tab-content" id="tab-decor" role="tabpanel">
+        <div class="segmented-control four-cols" role="group" aria-label="Decor Tools">
+          <button class="seg-btn active" data-tool-mode="interact">
+            <i class="fa-solid fa-hand-pointer"></i> <span data-i18n="toolInteract">觀賞</span>
+          </button>
+          <button class="seg-btn" data-tool-mode="decorate">
+            <i class="fa-solid fa-plus"></i> <span data-i18n="toolDecorate">擺放</span>
+          </button>
+          <button class="seg-btn" data-tool-mode="editDecor">
+            <i class="fa-solid fa-arrows-up-down-left-right"></i> <span data-i18n="toolEdit">編輯</span>
+          </button>
+          <button class="seg-btn" data-tool-mode="remove">
+            <i class="fa-solid fa-trash-can"></i> <span data-i18n="toolRemove">移除</span>
+          </button>
+        </div>
+
+        <!-- 造景編輯模式中選取造景時顯示的微調控制盒 -->
+        <div class="status-box edit-decor-box" id="edit-decor-box" style="display: none;">
+          <div class="status-box-title">
+            <i class="fa-solid fa-arrows-up-down-left-right"></i>
+            <span data-i18n="editDecorTitle">已選取造景微調</span>
+          </div>
+          <div class="edit-decor-actions">
+            <button id="btn-rot-left" class="panel-btn">
+              <i class="fa-solid fa-rotate-left"></i> <span data-i18n="btnRotateLeft">左轉</span>
+            </button>
+            <button id="btn-rot-right" class="panel-btn">
+              <i class="fa-solid fa-rotate-right"></i> <span data-i18n="btnRotateRight">右轉</span>
+            </button>
+            <button id="btn-del-selected-decor" class="panel-btn danger" data-i18n-title="btnDeleteSelectedDecor">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+        </div>
+
+        <p class="section-hint">
+          <i class="fa-solid fa-circle-info"></i>
+          <span data-i18n="hintDecor">點選造景可擺放；切換「編輯」可點選缸內造景拖曳微調與旋轉。</span>
+        </p>
+
+        <div class="card-grid" id="decor-grid">
+          <button class="item-card active" data-decor="driftwood">
+            <i class="fa-solid fa-tree decor-fa"></i>
+            <span class="item-name" data-i18n="decor_driftwood">天然沉木枝幹</span>
+            <span class="item-tag" data-i18n="decor_driftwood_tag">附生莫絲</span>
+          </button>
+          <button class="item-card" data-decor="rock">
+            <i class="fa-solid fa-mountain decor-fa"></i>
+            <span class="item-name" data-i18n="decor_rock">青苔自然巨石</span>
+            <span class="item-tag" data-i18n="decor_rock_tag">擬真岩紋</span>
+          </button>
+          <button class="item-card" data-decor="bush">
+            <i class="fa-solid fa-leaf decor-fa"></i>
+            <span class="item-name" data-i18n="decor_bush">茂密莫絲水草</span>
+            <span class="item-tag" data-i18n="decor_bush_tag">細葉叢生</span>
+          </button>
+          <button class="item-card" data-decor="kelp">
+            <i class="fa-solid fa-seedling decor-fa"></i>
+            <span class="item-name" data-i18n="decor_kelp">高挺搖曳水草</span>
+            <span class="item-tag" data-i18n="decor_kelp_tag">隨波擺動</span>
+          </button>
+          <button class="item-card" data-decor="arch">
+            <i class="fa-solid fa-archway decor-fa"></i>
+            <span class="item-name" data-i18n="decor_arch">自然石穴拱門</span>
+            <span class="item-tag" data-i18n="decor_arch_tag">魚群穿梭</span>
+          </button>
+          <button class="item-card" data-decor="coral">
+            <i class="fa-solid fa-fan decor-fa"></i>
+            <span class="item-name" data-i18n="decor_coral">珊瑚礁分支</span>
+            <span class="item-tag" data-i18n="decor_coral_tag">點綴色彩</span>
+          </button>
+          <button class="item-card" data-decor="pebbles">
+            <i class="fa-solid fa-cubes-stacked decor-fa"></i>
+            <span class="item-name" data-i18n="decor_pebbles">河床碎石堆</span>
+            <span class="item-tag" data-i18n="decor_pebbles_tag">底床層次</span>
+          </button>
+          <button class="item-card" data-decor="bubbler">
+            <i class="fa-solid fa-water decor-fa"></i>
+            <span class="item-name" data-i18n="decor_bubbler">打氣氣泡石</span>
+            <span class="item-tag" data-i18n="decor_bubbler_tag">細密氣泡</span>
+          </button>
+          <button class="item-card" data-decor="chest">
+            <i class="fa-solid fa-box-open decor-fa"></i>
+            <span class="item-name" data-i18n="decor_chest">氣泡沉船寶箱</span>
+            <span class="item-tag" data-i18n="decor_chest_tag">開合冒泡</span>
+          </button>
+          <button class="item-card" data-decor="anemone">
+            <i class="fa-solid fa-burst decor-fa"></i>
+            <span class="item-name" data-i18n="decor_anemone">螢光律動海葵</span>
+            <span class="item-tag" data-i18n="decor_anemone_tag">微光觸手</span>
+          </button>
+          <button class="item-card" data-decor="crystal">
+            <i class="fa-solid fa-gem decor-fa"></i>
+            <span class="item-name" data-i18n="decor_crystal">夜光海藍水晶</span>
+            <span class="item-tag" data-i18n="decor_crystal_tag">自體發光</span>
+          </button>
+          <button class="item-card" data-decor="amphora">
+            <i class="fa-solid fa-jar decor-fa"></i>
+            <span class="item-name" data-i18n="decor_amphora">海底古希臘陶罐</span>
+            <span class="item-tag" data-i18n="decor_amphora_tag">復古造景</span>
+          </button>
+        </div>
+
+        <div class="slider-group">
+          <label for="decor-scale">
+            <span><i class="fa-solid fa-up-right-and-down-left-from-center"></i> <span data-i18n="labelDecorScale">造景縮放大小</span></span>
+            <strong id="decor-scale-val">1.0x</strong>
+          </label>
+          <input type="range" id="decor-scale" min="0.6" max="1.6" step="0.1" value="1.0" />
+        </div>
+
+        <div class="action-row">
+          <button id="btn-reset-decor" class="panel-btn">
+            <i class="fa-solid fa-rotate-left"></i> <span data-i18n="btnResetDecor">還原經典景觀</span>
+          </button>
+          <button id="btn-clear-decor" class="panel-btn danger">
+            <i class="fa-solid fa-broom"></i> <span data-i18n="btnClearDecor">清空造景</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 分頁 4：環境、多缸存檔槽、日夜循環與磁力刷除藻 -->
+      <section class="tab-content" id="tab-env" role="tabpanel">
+        <p class="section-hint">
+          <i class="fa-solid fa-circle-info"></i>
+          <span data-i18n="hintEnv">切換多組主題魚缸存檔槽、開啟自動日夜燈光、磁力刷除藻或拍攝快照。</span>
+        </p>
+
+        <!-- 多組魚缸存檔槽（6 組主題缸 3x2 完美對稱） -->
+        <div class="status-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-layer-group"></i>
+            <span data-i18n="slotSectionTitle">魚缸存檔槽（6 組獨立儲存）</span>
+          </div>
+          <div class="slot-grid" id="slot-group" role="group" aria-label="Tank Save Slots">
+            <button class="seg-btn active" data-slot="1" data-i18n="slot1">1 沉木草缸</button>
+            <button class="seg-btn" data-slot="2" data-i18n="slot2">2 珊瑚礁缸</button>
+            <button class="seg-btn" data-slot="3" data-i18n="slot3">3 星光水母</button>
+            <button class="seg-btn" data-slot="4" data-i18n="slot4">4 沉船尋寶</button>
+            <button class="seg-btn" data-slot="5" data-i18n="slot5">5 極光秘境</button>
+            <button class="seg-btn" data-slot="6" data-i18n="slot6">6 櫻花秘境</button>
+          </div>
+        </div>
+
+        <!-- 水下環境音景選擇 -->
+        <div class="status-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-music"></i>
+            <span data-i18n="soundscapeTitle">水下環境音景</span>
+          </div>
+          <div class="segmented-control" id="soundscape-group" role="group" aria-label="Soundscape">
+            <button class="seg-btn active" data-soundscape="bubbles" data-i18n="soundBubbles">氣泡水流</button>
+            <button class="seg-btn" data-soundscape="deep" data-i18n="soundDeep">深海共鳴</button>
+            <button class="seg-btn" data-soundscape="zen" data-i18n="soundZen">靜謐水滴</button>
+          </div>
+        </div>
+
+        <!-- 玻璃除藻互動清潔區 -->
+        <div class="status-box">
+          <div class="meter-row">
+            <span data-i18n="labelGlassClean">玻璃潔淨度</span>
+            <div class="progress-bar"><div id="bar-clean" class="progress-fill energy" style="width: 100%;"></div></div>
+            <strong id="val-clean">100%</strong>
+          </div>
+          <div class="action-row">
+            <button id="btn-scrub-glass" class="panel-btn primary-fill" aria-pressed="false">
+              <i class="fa-solid fa-hand-sparkles"></i> <span data-i18n="btnScrubGlass">磁力刷除藻</span>
+            </button>
+            <button id="btn-grow-algae" class="panel-btn">
+              <i class="fa-solid fa-bacteria"></i> <span data-i18n="btnGrowAlgae">模擬長藻</span>
+            </button>
+          </div>
+          <button id="btn-auto-clean" class="panel-btn full-width" aria-pressed="false">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span id="auto-clean-label" data-i18n="btnAutoCleanOff">升級自動清潔系統：關</span>
+          </button>
+        </div>
+
+        <!-- 依當地時間自動日夜循環 -->
+        <button id="btn-auto-daynight" class="panel-btn full-width" aria-pressed="false">
+          <i class="fa-solid fa-clock"></i>
+          <span id="auto-daynight-label" data-i18n="btnAutoDayNightOff">當地時間日夜循環：關</span>
+        </button>
+
+        <div class="light-presets" id="light-preset-group">
+          <button class="choice-card active" data-light="crystal">
+            <i class="fa-solid fa-sun"></i>
+            <div>
+              <strong data-i18n="light_crystal_title">清透玻璃日光（預設）</strong>
+              <small data-i18n="light_crystal_desc">高顯色全光譜 LED，水體清澈明亮</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="emerald">
+            <i class="fa-solid fa-leaf"></i>
+            <div>
+              <strong data-i18n="light_emerald_title">亞馬遜水草翠光</strong>
+              <small data-i18n="light_emerald_desc">自然溫潤的森林溪流水景氛圍</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="sunset">
+            <i class="fa-solid fa-cloud-sun"></i>
+            <div>
+              <strong data-i18n="light_sunset_title">黃金午後暖光</strong>
+              <small data-i18n="light_sunset_desc">斜陽穿透水面的療癒金黃光束</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="ocean">
+            <i class="fa-solid fa-moon"></i>
+            <div>
+              <strong data-i18n="light_ocean_title">夜間深海藍光</strong>
+              <small data-i18n="light_ocean_desc">柔和月光藍，突顯魚體與夜光飼料</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="sakura">
+            <i class="fa-solid fa-fan"></i>
+            <div>
+              <strong data-i18n="light_sakura_title">櫻花粉霞晨光</strong>
+              <small data-i18n="light_sakura_desc">溫柔粉紫珊瑚柔光，浪漫夢幻氛圍</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="aurora">
+            <i class="fa-solid fa-star"></i>
+            <div>
+              <strong data-i18n="light_aurora_title">極光幻彩青紫光</strong>
+              <small data-i18n="light_aurora_desc">青綠與紫羅蘭交織的水下極光奇景</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="tropical">
+            <i class="fa-solid fa-water"></i>
+            <div>
+              <strong data-i18n="light_tropical_title">熱帶淺海碧藍光</strong>
+              <small data-i18n="light_tropical_desc">馬爾地夫般的晶亮碧藍高光穿透感</small>
+            </div>
+          </button>
+          <button class="choice-card" data-light="amber">
+            <i class="fa-solid fa-mug-hot"></i>
+            <div>
+              <strong data-i18n="light_amber_title">靜謐原生黑水缸</strong>
+              <small data-i18n="light_amber_desc">溫潤茶褐沉木光譜，沉靜舒壓護眼</small>
+            </div>
+          </button>
+        </div>
+
+        <div class="slider-group">
+          <label for="bubble-intensity">
+            <span><i class="fa-solid fa-water"></i> <span data-i18n="labelBubble">氣泡打氣強度</span></span>
+            <strong id="bubble-intensity-val">100%</strong>
+          </label>
+          <input type="range" id="bubble-intensity" min="0" max="200" step="10" value="100" />
+        </div>
+
+        <div class="slider-group">
+          <label for="swim-speed">
+            <span><i class="fa-solid fa-gauge-high"></i> <span data-i18n="labelSpeed">魚群游動速度</span></span>
+            <strong id="swim-speed-val">1.0x</strong>
+          </label>
+          <input type="range" id="swim-speed" min="0.4" max="1.8" step="0.1" value="1.0" />
+        </div>
+
+        <!-- 一鍵進入魚類第一人稱視角 -->
+        <button id="btn-fish-pov" class="panel-btn primary-fill full-width" aria-pressed="false">
+          <i class="fa-solid fa-eye"></i>
+          <span id="fish-pov-label" data-i18n="btnFishPov">進入魚類第一視角 (F)</span>
+        </button>
+
+        <div class="action-row">
+          <button id="btn-reset-camera" class="panel-btn">
+            <i class="fa-solid fa-video"></i> <span data-i18n="btnResetCam">重設正視角</span>
+          </button>
+          <button id="btn-save-tank" class="panel-btn primary-fill">
+            <i class="fa-solid fa-floppy-disk"></i> <span data-i18n="btnSaveTank">儲存魚缸配置</span>
+          </button>
+        </div>
+
+        <!-- 跨電腦存檔匯出／匯入 -->
+        <div class="action-row">
+          <button id="btn-export-backup" class="panel-btn">
+            <i class="fa-solid fa-file-export"></i> <span data-i18n="btnExportBackup">匯出存檔 (.json)</span>
+          </button>
+          <button id="btn-import-backup" class="panel-btn">
+            <i class="fa-solid fa-file-import"></i> <span data-i18n="btnImportBackup">匯入存檔 (.json)</span>
+          </button>
+          <input type="file" id="input-import-file" accept=".json,application/json" style="display: none;" />
+        </div>
+
+        <!-- 拍照與錄影浮水印獨立分開勾選設定 -->
+        <div class="status-box snapshot-options-box">
+          <div class="status-box-title">
+            <i class="fa-solid fa-camera"></i>
+            <span data-i18n="snapshotOptionsTitle">拍照與錄影浮水印設定（可分開勾選）</span>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-snap-fb" checked />
+            <span><i class="fa-brands fa-facebook"></i> 快樂鯉魚秋老虎</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-snap-copyright" checked />
+            <span>Copyright © Liyuchiutiger Gongminshen</span>
+          </label>
+          <div class="action-row">
+            <button id="btn-snapshot" class="panel-btn primary-fill">
+              <i class="fa-solid fa-camera"></i> <span data-i18n="btnSnapshot">立即拍照</span>
+            </button>
+            <button id="btn-record-video" class="panel-btn" aria-pressed="false">
+              <i class="fa-solid fa-circle-dot"></i> <span id="record-video-label" data-i18n="btnRecordStart">開始錄影</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 左下角可自由拖曳吉祥物（懸停霓虹彩色發光＋抖動） -->
+  <div
+    id="mascot-widget"
+    class="mascot-widget"
+    role="button"
+    tabindex="0"
+    aria-label="Mascot, drag anywhere"
+    data-i18n-title="mascotTitle"
+  >
+    <img src="image/LiyuChillGuy.svg" alt="LiyuChillGuy 吉祥物" draggable="false" />
+    <span class="mascot-tooltip">
+      <i class="fa-solid fa-arrows-up-down-left-right"></i> <span data-i18n="mascotTooltip">拖曳我到處逛逛</span>
+    </span>
+  </div>
+
+  <!-- 頁面下方：低調極簡浮水印風格（FB 粉絲專頁在版權上方） -->
+  <footer class="site-footer" id="site-footer">
+    <a
+      href="https://www.facebook.com/happyliyuchilltiger/"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="fb-fanpage-link"
+      aria-label="快樂鯉魚秋老虎 Facebook 粉絲專頁"
+    >
+      <i class="fa-brands fa-facebook"></i>
+      <span data-i18n="fbFanpage">快樂鯉魚秋老虎</span>
+    </a>
+    <div class="copyright-text">
+      Copyright © Liyuchiutiger Gongminshen
+    </div>
+  </footer>
+
+  <!-- 主程式進入點 -->
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>
