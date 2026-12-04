@@ -909,6 +909,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const bubblePct = Math.round(engine.bubbleIntensity * 100);
     bubbleSlider.value = String(bubblePct);
     bubbleVal.textContent = `${bubblePct}%`;
+    audio.setBubbleIntensity(engine.bubbleIntensity);
     speedSlider.value = String(engine.swimSpeedScale);
     speedVal.textContent = `${engine.swimSpeedScale.toFixed(1)}x`;
   }
@@ -965,6 +966,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const pct = parseInt(bubbleSlider.value, 10);
     bubbleVal.textContent = `${pct}%`;
     engine.bubbleIntensity = pct / 100;
+    audio.setBubbleIntensity(engine.bubbleIntensity);
   });
 
   speedSlider.addEventListener("input", () => {
@@ -1066,12 +1068,122 @@ document.addEventListener("DOMContentLoaded", () => {
   soundscapeBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       soundscapeBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      audio.setSoundscape(btn.dataset.soundscape);
-      if (!audio.enabled) {
+      if (audio.enabled) {
+        audio.setSoundscape(btn.dataset.soundscape, true);
+      } else {
+        audio.setSoundscape(btn.dataset.soundscape, false);
         toggleSound();
       }
     });
   });
+
+  // =========================================================================
+  // 9.5 一鍵清除重設全部存檔與介面設定（含防誤觸確認彈窗）
+  // =========================================================================
+  const resetModal = document.getElementById("reset-confirm-modal");
+  const btnResetAll = document.getElementById("btn-reset-all");
+  const btnCancelResetAll = document.getElementById("btn-cancel-reset-all");
+  const btnConfirmResetAll = document.getElementById("btn-confirm-reset-all");
+
+  function openResetModal() {
+    if (!resetModal) return;
+    resetModal.hidden = false;
+  }
+
+  function closeResetModal() {
+    if (!resetModal) return;
+    resetModal.hidden = true;
+  }
+
+  function performFullReset() {
+    // 1. 停止所有定時循環與錄影狀態
+    if (autoFeedInterval) {
+      clearInterval(autoFeedInterval);
+      autoFeedInterval = null;
+      btnAutoFeed.setAttribute("aria-pressed", "false");
+      autoFeedLabel.textContent = t("btnAutoFeedOff");
+    }
+    stopAutoDayNight();
+    if (recordTimer) {
+      clearInterval(recordTimer);
+      recordTimer = null;
+      btnRecordVideo.classList.remove("recording");
+      btnRecordVideo.setAttribute("aria-pressed", "false");
+      btnRecordVideo.querySelector("i").className = "fa-solid fa-circle-dot";
+      recordVideoLabel.textContent = t("btnRecordStart");
+    }
+
+    // 2. 清除 UI 偏好 localStorage（保留目前介面語系，避免突然切換語言造成困擾）
+    [
+      NAME_TAGS_SHOW_KEY,
+      NAME_TAGS_STYLE_KEY,
+      NAME_TAGS_FILTER_KEY,
+      NAME_TAGS_SPECIES_KEY,
+      AUTO_CLEAN_KEY,
+    ].forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch (_) {
+        // 忽略
+      }
+    });
+
+    // 3. 重設名字標示、自動清潔與玻璃水藻
+    showNameTags = false;
+    nameTagStyle = "glass";
+    nameTagFilter = "all";
+    selectedTagSpecies = new Set();
+    syncNameTagUI();
+
+    autoCleanEnabled = false;
+    setScrubMode(false, false);
+    algaeCleaner.clearAll();
+    syncAutoCleanUI();
+
+    // 4. 重設音景回預設氣泡水流（保留使用者目前開關狀態）
+    audio.setSoundscape("bubbles", false);
+    soundscapeBtns.forEach((b) => b.classList.toggle("active", b.dataset.soundscape === "bubbles"));
+
+    // 5. 重設生物篩選、飼料選項、造景選項、浮水印核取與吉祥物位置
+    filterBtns.forEach((b) => b.classList.toggle("active", b.dataset.speciesFilter === "all"));
+    speciesGrid.querySelectorAll(".species-card").forEach((card) => card.classList.remove("hidden-by-filter"));
+    feedChoiceBtns.forEach((b) => b.classList.toggle("active", b.dataset.feedType === "pellet"));
+    decorCards.forEach((c) => c.classList.toggle("active", c.dataset.decor === "driftwood"));
+    decorScaleInput.value = "1.0";
+    decorScaleVal.textContent = "1.0x";
+    if (chkSnapFb) chkSnapFb.checked = true;
+    if (chkSnapCopyright) chkSnapCopyright.checked = true;
+
+    const mascotEl = document.getElementById("mascot-widget");
+    if (mascotEl) {
+      mascotEl.style.left = "";
+      mascotEl.style.top = "";
+      mascotEl.style.right = "";
+      mascotEl.style.bottom = "";
+    }
+
+    // 6. 清除全部 6 組魚缸存檔並還原預設 1 號缸
+    engine.resetAllData();
+    switchMode("interact", false);
+    syncEnvUI();
+    closeResetModal();
+    showToast(t("toastResetAllDone"), "fa-solid fa-rotate", 3200);
+  }
+
+  if (btnResetAll) {
+    btnResetAll.addEventListener("click", openResetModal);
+  }
+  if (btnCancelResetAll) {
+    btnCancelResetAll.addEventListener("click", closeResetModal);
+  }
+  if (btnConfirmResetAll) {
+    btnConfirmResetAll.addEventListener("click", performFullReset);
+  }
+  if (resetModal) {
+    resetModal.addEventListener("click", (e) => {
+      if (e.target === resetModal) closeResetModal();
+    });
+  }
 
   document.getElementById("btn-snapshot").addEventListener("click", () => {
     const dataUrl = engine.captureSnapshot({
@@ -1158,7 +1270,9 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (e.key.toLowerCase() === "f") {
       triggerRandomFpv();
     } else if (e.key === "Escape") {
-      if (document.body.classList.contains("zen-mode")) {
+      if (resetModal && !resetModal.hidden) {
+        closeResetModal();
+      } else if (document.body.classList.contains("zen-mode")) {
         document.body.classList.remove("zen-mode");
       } else if (engine.stopFollow()) {
         engine.resetCamera();

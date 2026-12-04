@@ -607,6 +607,12 @@
           <input type="file" id="input-import-file" accept=".json,application/json" style="display: none;" />
         </div>
 
+        <!-- 一鍵清除重設全部存檔與設定 -->
+        <button id="btn-reset-all" class="panel-btn danger full-width">
+          <i class="fa-solid fa-rotate"></i>
+          <span data-i18n="btnResetAll">一鍵清除並重設全部</span>
+        </button>
+
         <!-- 拍照與錄影浮水印獨立分開勾選設定 -->
         <div class="status-box snapshot-options-box">
           <div class="status-box-title">
@@ -647,6 +653,25 @@
     <span class="mascot-tooltip">
       <i class="fa-solid fa-arrows-up-down-left-right"></i> <span data-i18n="mascotTooltip">拖曳我到處逛逛</span>
     </span>
+  </div>
+
+  <!-- 一鍵清除重設確認彈窗（防止誤觸清空全部存檔） -->
+  <div id="reset-confirm-modal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title" hidden>
+    <div class="confirm-modal-card">
+      <div class="confirm-modal-header">
+        <div class="confirm-modal-icon">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+        <h2 id="reset-modal-title" data-i18n="resetModalTitle">清除並重設全部資料？</h2>
+      </div>
+      <p class="confirm-modal-desc" data-i18n="resetModalDesc">
+        將清除全部 6 組魚缸存檔、自訂魚兒名字、造景與偏好設定，並還原為初始預設魚缸。此操作無法復原。
+      </p>
+      <div class="confirm-modal-actions">
+        <button id="btn-cancel-reset-all" class="panel-btn" data-i18n="btnCancel">取消</button>
+        <button id="btn-confirm-reset-all" class="panel-btn danger" data-i18n="btnConfirmResetAll">確認清除重設</button>
+      </div>
+    </div>
   </div>
 
   <!-- 頁面下方：低調極簡浮水印風格（FB 粉絲專頁在版權上方） -->

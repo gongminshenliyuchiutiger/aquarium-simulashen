@@ -1703,6 +1703,66 @@ export class AquariumEngine {
     return { ok: true, importedSlots, prefs: data.prefs || {} };
   }
 
+  /**
+   * 一鍵清除全部 6 組存檔槽與引擎狀態，並還原為初始預設 1 號缸
+   */
+  resetAllData() {
+    if (this.isRecording()) {
+      this.stopRecording();
+    }
+
+    this.stopFollow();
+    this.selectFish(null);
+    this.selectDecor(null);
+
+    // 清除全部 6 組魚缸存檔與作用中槽位紀錄
+    for (let s = 1; s <= 6; s++) {
+      try {
+        localStorage.removeItem(`${STORAGE_PREFIX}${s}`);
+      } catch (_) {
+        // 忽略瀏覽器儲存限制
+      }
+    }
+    try {
+      localStorage.removeItem(ACTIVE_SLOT_KEY);
+    } catch (_) {
+      // 忽略
+    }
+
+    // 清空場景現有實體
+    this.clearAllFishes();
+    this.clearAllDecors();
+    this.foods.forEach((f) => this.scene.remove(f.mesh));
+    this.foods = [];
+    this.bubbles.forEach((b) => this.scene.remove(b.mesh));
+    this.bubbles = [];
+    this.ripples.forEach((r) => {
+      this.scene.remove(r.mesh);
+      r.mesh.geometry.dispose();
+      r.mesh.material.dispose();
+    });
+    this.ripples = [];
+
+    // 重設引擎核心狀態為出廠預設值
+    this.activeSlot = 1;
+    this.nextFishId = 1;
+    this.mode = "interact";
+    this.selectedDecorType = "driftwood";
+    this.selectedDecorScale = 1.0;
+    this.selectedFeedType = "pellet";
+    this.bubbleIntensity = 1.0;
+    this.swimSpeedScale = 1.0;
+    this.totalFedCount = 0;
+    this.attractPoint = null;
+    this.attractTimer = 0;
+
+    // 還原 1 號預設沉木草缸與正面視角
+    this.setupSlotPreset(1);
+    this.resetCamera();
+    this.audio.playResetSplash();
+    this._emitStats();
+  }
+
   _emitStats() {
     const avgHunger =
       this.fishes.length > 0
